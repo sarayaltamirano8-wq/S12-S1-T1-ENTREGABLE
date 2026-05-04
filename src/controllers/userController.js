@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs'); // Asegúrate de importar bcrypt
 
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -10,14 +11,16 @@ const generateToken = (id) => {
 // @desc    Registrar un nuevo usuario
 // @route   POST /api/users/register
 // @access  Public
-const registerUser = async (req, res) => { 
+const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    console.log('Intentando registrar:', { name, email }); // Debug
+    console.log('1. Datos recibidos:', { name, email });
 
     // Verificar si el usuario ya existe
     const userExists = await User.findOne({ email });
+    console.log('2. Usuario existe?', userExists);
+
     if (userExists) {
       return res.status(400).json({ 
         success: false, 
@@ -25,14 +28,19 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Crear usuario
+    // Encriptar contraseña AQUÍ en el controlador
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+    console.log('3. Contraseña encriptada:', hashedPassword);
+
+    // Crear usuario con contraseña ya encriptada
     const user = await User.create({
       name,
       email,
-      password
+      password: hashedPassword  // ← Usar la contraseña ya encriptada
     });
 
-    console.log('Usuario creado:', user._id); // Debug
+    console.log('4. Usuario creado:', user._id);
 
     // Responder con datos del usuario
     res.status(201).json({
@@ -46,7 +54,7 @@ const registerUser = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Error en register:', error); // Debug
+    console.error('Error detallado en registro:', error);
     res.status(400).json({ success: false, message: error.message });
   }
 };
@@ -54,43 +62,47 @@ const registerUser = async (req, res) => {
 // @desc    Login de usuario
 // @route   POST /api/users/login
 // @access  Public
-const loginUser = async (req, res) => {  // ← Sin "next"
+const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    console.log('Intento de login:', { email }); // Debug
+    console.log('Intento de login:', { email });
 
     // Buscar usuario por email
     const user = await User.findOne({ email });
+    console.log('Usuario encontrado:', user ? 'Sí' : 'No');
     
     // Verificar si existe y si la contraseña es correcta
-    if (user && await user.comparePassword(password)) {
-      res.json({
-        success: true,
-        data: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          token: generateToken(user._id)
-        }
-      });
-    } else {
-      res.status(401).json({ 
-        success: false, 
-        message: 'Email o contraseña incorrectos' 
-      });
+    if (user) {
+      const isMatch = await user.comparePassword(password);
+      console.log('Contraseña válida?:', isMatch);
+      
+      if (isMatch) {
+        return res.json({
+          success: true,
+          data: {
+            _id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            token: generateToken(user._id)
+          }
+        });
+      }
     }
+    
+    res.status(401).json({ 
+      success: false, 
+      message: 'Email o contraseña incorrectos' 
+    });
   } catch (error) {
-    console.error('Error en login:', error); // Debug
+    console.error('Error en login:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Obtener perfil del usuario autenticado
-// @route   GET /api/users/profile
-// @access  Private
-const getProfile = async (req, res) => {  // ← Sin "next"
+// Los demás métodos (getProfile, updateProfile, etc.) se mantienen igual
+const getProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('-password');
     if (!user) {
@@ -102,10 +114,7 @@ const getProfile = async (req, res) => {  // ← Sin "next"
   }
 };
 
-// @desc    Actualizar perfil del usuario autenticado
-// @route   PUT /api/users/profile
-// @access  Private
-const updateProfile = async (req, res) => {  // ← Sin "next"
+const updateProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
     
@@ -117,7 +126,8 @@ const updateProfile = async (req, res) => {  // ← Sin "next"
     user.email = req.body.email || user.email;
     
     if (req.body.password) {
-      user.password = req.body.password;
+      const salt = await bcrypt.genSalt(10);
+      user.password = await bcrypt.hash(req.body.password, salt);
     }
 
     const updatedUser = await user.save();
@@ -137,10 +147,7 @@ const updateProfile = async (req, res) => {  // ← Sin "next"
   }
 };
 
-// @desc    Obtener todos los usuarios (solo admin)
-// @route   GET /api/users
-// @access  Private/Admin
-const getUsers = async (req, res) => {  // ← Sin "next"
+const getUsers = async (req, res) => {
   try {
     const users = await User.find({}).select('-password');
     res.json({
@@ -153,10 +160,7 @@ const getUsers = async (req, res) => {  // ← Sin "next"
   }
 };
 
-// @desc    Obtener usuario por ID (solo admin)
-// @route   GET /api/users/:id
-// @access  Private/Admin
-const getUserById = async (req, res) => {  // ← Sin "next"
+const getUserById = async (req, res) => {
   try {
     const user = await User.findById(req.params.id).select('-password');
     if (!user) {
@@ -168,10 +172,7 @@ const getUserById = async (req, res) => {  // ← Sin "next"
   }
 };
 
-// @desc    Actualizar usuario (solo admin)
-// @route   PUT /api/users/:id
-// @access  Private/Admin
-const updateUser = async (req, res) => {  // ← Sin "next"
+const updateUser = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     
@@ -199,10 +200,7 @@ const updateUser = async (req, res) => {  // ← Sin "next"
   }
 };
 
-// @desc    Eliminar usuario (solo admin)
-// @route   DELETE /api/users/:id
-// @access  Private/Admin
-const deleteUser = async (req, res) => {  // ← Sin "next"
+const deleteUser = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     
@@ -224,10 +222,7 @@ const deleteUser = async (req, res) => {  // ← Sin "next"
   }
 };
 
-// @desc    Crear usuario admin (solo admin)
-// @route   POST /api/users/admin
-// @access  Private/Admin
-const createAdminUser = async (req, res) => {  // ← Sin "next"
+const createAdminUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
     
@@ -236,10 +231,13 @@ const createAdminUser = async (req, res) => {  // ← Sin "next"
       return res.status(400).json({ success: false, message: 'El usuario ya existe' });
     }
     
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+    
     const user = await User.create({
       name,
       email,
-      password,
+      password: hashedPassword,
       role: 'admin'
     });
     

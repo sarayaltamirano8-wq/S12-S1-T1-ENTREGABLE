@@ -25,24 +25,11 @@ const userSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Encriptar password antes de guardar - VERSIÓN SIMPLIFICADA Y CORREGIDA
-userSchema.pre('save', function(next) {
-  const user = this;
-  
-  if (!user.isModified('password')) return next();
-  
-  bcrypt.genSalt(10, function(err, salt) {
-    if (err) return next(err);
-    
-    bcrypt.hash(user.password, salt, function(err, hash) {
-      if (err) return next(err);
-      user.password = hash;
-      next();
-    });
-  });
-});
+// NO USAR MIDDLEWARE - Encriptar en el controlador en su lugar
+// Comentamos el middleware problemático
+// userSchema.pre('save', async function(next) { ... });
 
-// Método para comparar passwords
+// Mantenemos solo el método de comparación
 userSchema.methods.comparePassword = async function(candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);
 };
